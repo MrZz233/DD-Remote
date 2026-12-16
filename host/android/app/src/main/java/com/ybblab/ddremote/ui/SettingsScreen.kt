@@ -44,7 +44,9 @@ import com.ybblab.ddremote.ui.theme.Ink
 import com.ybblab.ddremote.ui.theme.StatusError
 import com.ybblab.ddremote.ui.theme.StatusWarning
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 
 /**
  * Settings, one flat level of real preferences: runtime and connection, allowed apps and access password,
@@ -115,6 +117,7 @@ fun SettingsScreen(
                 SettingDivider()
                 SettingRow(RemoteIcons.Lock, stringResource(R.string.ui_password_title), value = passwordState(app), onClick = onOpenPassword)
             }
+            SystemKeepAliveSection(app, access.ready)
             GroupTitle(stringResource(R.string.ui_settings_group_general), Modifier.padding(top = 20.dp))
             Card {
                 SettingRow(RemoteIcons.Languages, stringResource(R.string.ui_language_title), value = languageLabel(currentLangTag), onClick = onOpenLanguage)
@@ -129,6 +132,78 @@ fun SettingsScreen(
             Spacer(Modifier.padding(bottom = 32.dp))
         }
     }
+}
+
+@Composable
+private fun SystemKeepAliveSection(app: RemoteApp, engineReady: Boolean) {
+    val scope = rememberCoroutineScope()
+    var dozeWhitelist by remember { mutableStateOf(false) }
+    var phantomDisabled by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var loaded by remember { mutableStateOf(false) }
+
+    LaunchedEffect(engineReady) {
+        if (!engineReady) {
+            loaded = false
+            return@LaunchedEffect
+        }
+        val status = withContext(Dispatchers.IO) {
+            runCatching { app.bridge.call("keepalive_status").json }.getOrNull()
+        }
+        if (status != null && status.optBoolean("ok", false)) {
+            dozeWhitelist = status.optBoolean("dozeWhitelist", false)
+            phantomDisabled = status.optBoolean("phantomKillerDisabled", false)
+            loaded = true
+        }
+    }
+
+    fun applyToggle(field: String, value: Boolean) {
+        if (!engineReady || busy) return
+        busy = true
+        scope.launch {
+            val reply = withContext(Dispatchers.IO) {
+                runCatching {
+                    app.bridge.call(JSONObject().put("op", "keepalive_set").put(field, value)).json
+                }.getOrNull()
+            }
+            if (reply != null && reply.optBoolean("ok", false)) {
+                dozeWhitelist = reply.optBoolean("dozeWhitelist", dozeWhitelist)
+                phantomDisabled = reply.optBoolean("phantomKillerDisabled", phantomDisabled)
+                loaded = true
+            }
+            busy = false
+        }
+    }
+
+    GroupTitle(stringResource(R.string.ui_keepalive_group), Modifier.padding(top = 20.dp))
+    Card {
+        ListRow(
+            title = stringResource(R.string.ui_keepalive_doze_title),
+            subtitle = stringResource(R.string.ui_keepalive_doze_desc),
+        ) {
+            RemoteSwitch(
+                checked = dozeWhitelist,
+                enabled = engineReady && loaded && !busy,
+                onCheckedChange = { applyToggle("dozeWhitelist", it) },
+            )
+        }
+        InsetDivider(14.dp)
+        ListRow(
+            title = stringResource(R.string.ui_keepalive_phantom_title),
+            subtitle = stringResource(R.string.ui_keepalive_phantom_desc),
+        ) {
+            RemoteSwitch(
+                checked = phantomDisabled,
+                enabled = engineReady && loaded && !busy,
+                onCheckedChange = { applyToggle("phantomKillerDisabled", it) },
+            )
+        }
+    }
+    GroupFooter(
+        stringResource(
+            if (engineReady) R.string.ui_keepalive_footer else R.string.ui_keepalive_engine_required,
+        ),
+    )
 }
 
 internal data class LanguageChoice(val tag: String, val nativeLabel: String?)

@@ -46,6 +46,13 @@
     <string name="ui_battery_ok">Unrestricted</string>
     <string name="ui_battery_restricted">May be paused</string>
     <string name="ui_battery_footer">If remote control drops after the screen locks, set DD-Remote to Unrestricted in Android battery settings.</string>
+    <string name="ui_keepalive_group">System keep-alive</string>
+    <string name="ui_keepalive_doze_title">System Doze whitelist</string>
+    <string name="ui_keepalive_doze_desc">Exempt DD-Remote from Android Doze to keep network alive while idle</string>
+    <string name="ui_keepalive_phantom_title">Disable phantom process killer</string>
+    <string name="ui_keepalive_phantom_desc">Prevent Android from killing the tunnel helper (libtsnet) in background</string>
+    <string name="ui_keepalive_engine_required">Start the remote engine first to toggle these system settings.</string>
+    <string name="ui_keepalive_footer">Applied directly through the shell engine. Optional; turn on if long screen-off sessions drop.</string>
 
     <!-- Step 2: remote access / Tailscale -->
     <string name="ui_remote_step_title">Choose how to connect</string>

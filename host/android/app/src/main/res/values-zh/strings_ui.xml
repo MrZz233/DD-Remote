@@ -46,6 +46,13 @@
     <string name="ui_battery_ok">不受限制</string>
     <string name="ui_battery_restricted">可能被暂停</string>
     <string name="ui_battery_footer">如果锁屏后容易断连，请在系统电池设置中将 DD远程 设为“不受限制”。</string>
+    <string name="ui_keepalive_group">系统保活</string>
+    <string name="ui_keepalive_doze_title">系统 Doze 电池白名单</string>
+    <string name="ui_keepalive_doze_desc">加入 Android 低电耗白名单，防止长时间息屏断网</string>
+    <string name="ui_keepalive_phantom_title">关闭幽灵进程查杀</string>
+    <string name="ui_keepalive_phantom_desc">防止系统后台误杀跨网隧道子进程（libtsnet）</string>
+    <string name="ui_keepalive_engine_required">需先启动远程引擎，才能一键修改这两项系统配置。</string>
+    <string name="ui_keepalive_footer">由壳层引擎直接写入系统配置；仅在长时间息屏仍容易掉线时按需开启。</string>
 
     <!-- 第 2 步：远程访问 / Tailscale -->
     <string name="ui_remote_step_title">选择连接方式</string>

@@ -511,6 +511,30 @@ public final class EngineMain {
                 result.put("ok", controller.maintainDisplay());
                 return new Reply(result, null);
             }
+            case "keepalive_status": {
+                fillKeepAliveStatus(result);
+                return new Reply(result, null);
+            }
+            case "keepalive_set": {
+                if (request.has("dozeWhitelist")) {
+                    boolean enable = request.optBoolean("dozeWhitelist", false);
+                    runShellTool("/system/bin/dumpsys", "deviceidle", "whitelist", (enable ? "+" : "-") + PACKAGE);
+                }
+                if (request.has("phantomKillerDisabled")) {
+                    boolean disable = request.optBoolean("phantomKillerDisabled", false);
+                    if (disable) {
+                        runShellTool("/system/bin/settings", "put", "global", "settings_enable_monitor_phantom_procs", "false");
+                        runShellTool("/system/bin/device_config", "set_sync_disabled_for_tests", "persistent");
+                        runShellTool("/system/bin/device_config", "put", "activity_manager", "max_phantom_processes", "2147483647");
+                    } else {
+                        runShellTool("/system/bin/settings", "delete", "global", "settings_enable_monitor_phantom_procs");
+                        runShellTool("/system/bin/device_config", "set_sync_disabled_for_tests", "none");
+                        runShellTool("/system/bin/device_config", "delete", "activity_manager", "max_phantom_processes");
+                    }
+                }
+                fillKeepAliveStatus(result);
+                return new Reply(result, null);
+            }
             case "status": {
                 Bundle info = controller.inspect();
                 result.put("status", info.getString("status"));
@@ -756,6 +780,43 @@ public final class EngineMain {
         int n = value.getInt(key);
         if (n < 0 || n >= max) throw new IllegalArgumentException("coordinate outside display");
         return n;
+    }
+
+    private static void fillKeepAliveStatus(JSONObject result) throws Exception {
+        String whitelist = runShellTool("/system/bin/dumpsys", "deviceidle", "whitelist");
+        boolean doze = false;
+        for (String line : whitelist.split("\n")) {
+            if (line.contains("," + PACKAGE + ",")) {
+                doze = true;
+                break;
+            }
+        }
+        String monitor = runShellTool("/system/bin/settings", "get", "global", "settings_enable_monitor_phantom_procs").trim();
+        String maxProcs = runShellTool("/system/bin/device_config", "get", "activity_manager", "max_phantom_processes").trim();
+        boolean phantomDisabled = "false".equalsIgnoreCase(monitor);
+        if (!phantomDisabled) {
+            try {
+                if (Long.parseLong(maxProcs) >= 1_000_000L) phantomDisabled = true;
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        result.put("dozeWhitelist", doze);
+        result.put("phantomKillerDisabled", phantomDisabled);
+    }
+
+    private static String runShellTool(String... command) {
+        try {
+            java.lang.Process p = new ProcessBuilder(command).redirectErrorStream(true).start();
+            if (!p.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)) {
+                p.destroyForcibly();
+                return "";
+            }
+            try (java.io.InputStream in = p.getInputStream()) {
+                return new String(in.readNBytes(32_768), java.nio.charset.StandardCharsets.UTF_8);
+            }
+        } catch (Throwable ignored) {
+            return "";
+        }
     }
 
     private static String safeError(Throwable error) {
