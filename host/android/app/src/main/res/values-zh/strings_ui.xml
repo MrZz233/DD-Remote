@@ -89,6 +89,7 @@
     <string name="ui_apps_all_note">这台 Android 设备上的所有应用都能被远程打开，包括以后安装的应用。关闭后可以逐个选择。</string>
     <string name="ui_apps_none">尚未选择</string>
     <string name="ui_apps_all_count">全部应用</string>
+    <string name="ui_apps_permissions">权限</string>
     <string name="ui_ready_on_other">在控制设备上</string>
     <string name="ui_ready_how1">打开 DD远程，选择添加设备。</string>
     <string name="ui_ready_how2">按所选方式配对，并核对安全校验码。</string>

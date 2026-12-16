@@ -566,7 +566,31 @@ fun AppsScreen(app: RemoteApp, onBack: () -> Unit) {
                 }, onClick = if (allowAll) null else ({
                     allowed = if (on) allowed - pkg else allowed + pkg; app.appPolicy.setAllowedPackages(allowed)
                 })) {
-                    RemoteSwitch(on, enabled = !allowAll) { allowed = if (it) allowed + pkg else allowed - pkg; app.appPolicy.setAllowedPackages(allowed) }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (on) {
+                            androidx.compose.material3.TextButton(
+                                onClick = {
+                                    runCatching {
+                                        context.startActivity(
+                                            android.content.Intent(
+                                                android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                                android.net.Uri.parse("package:$pkg"),
+                                            ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+                                        )
+                                    }
+                                },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                modifier = Modifier.heightIn(min = 32.dp),
+                            ) {
+                                Text(
+                                    stringResource(R.string.ui_apps_permissions),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = Ink.secondary,
+                                )
+                            }
+                        }
+                        RemoteSwitch(on, enabled = !allowAll) { allowed = if (it) allowed + pkg else allowed - pkg; app.appPolicy.setAllowedPackages(allowed) }
+                    }
                 }
             }
         }

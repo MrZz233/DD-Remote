@@ -161,7 +161,39 @@ final class DisplayContentInspector {
     }
 
     private static boolean isAllowedActivity(ComponentName component, Set<String> packages, ComponentName home) {
-        return component != null && (component.equals(home) || packages.contains(component.getPackageName()));
+        if (component == null) return false;
+        if (component.equals(home) || packages.contains(component.getPackageName())) return true;
+        return isSystemPermissionUi(component);
+    }
+
+    /**
+     * Allows Android/OEM runtime permission dialogs, app-start confirmation prompts, and app-specific
+     * permission settings pages so users can grant permissions directly from the remote session.
+     */
+    private static boolean isSystemPermissionUi(ComponentName component) {
+        String pkg = component.getPackageName();
+        String cls = component.getClassName();
+        if ("com.lbe.security.miui".equals(pkg)
+                || "com.android.permissioncontroller".equals(pkg)
+                || "com.google.android.permissioncontroller".equals(pkg)) {
+            return true;
+        }
+        if ("com.android.packageinstaller".equals(pkg) || "com.google.android.packageinstaller".equals(pkg)) {
+            return cls.contains("Permission");
+        }
+        if ("com.miui.securitycenter".equals(pkg)) {
+            return cls.contains("Permission")
+                    || cls.contains("ApplicationsDetails")
+                    || cls.contains("ConfirmStartActivity")
+                    || cls.contains("AppBehavior");
+        }
+        if ("com.android.settings".equals(pkg)) {
+            return cls.contains("InstalledAppDetails")
+                    || cls.contains("Permission")
+                    || cls.contains("SubSettings")
+                    || cls.contains("LocationSettings");
+        }
+        return false;
     }
 
     private static List<Task> tasksOnDisplay(int displayId) throws ReflectiveOperationException {

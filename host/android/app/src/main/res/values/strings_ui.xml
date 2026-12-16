@@ -90,6 +90,7 @@
     <string name="ui_apps_all_note">Every app on this Android device can be opened remotely, also ones you install later. Turn this off to choose apps one by one.</string>
     <string name="ui_apps_none">None yet</string>
     <string name="ui_apps_all_count">All apps</string>
+    <string name="ui_apps_permissions">Permissions</string>
     <string name="ui_ready_on_other">On the controlling device</string>
     <string name="ui_ready_how1">Open DD-Remote and choose Add device.</string>
     <string name="ui_ready_how2">Pair using your chosen connection method and check the verification code.</string>
