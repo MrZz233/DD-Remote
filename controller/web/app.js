@@ -17,6 +17,7 @@
       pinVerifiedNote: '已确认是你的 Android 设备',
       lockTitle: '输入访问密码以继续', lockHelp: '访问密码在 Android 设备上设置，也只能在那里更改。', thisPhoneTitle: '这台 Android 设备',
       lockField: '访问密码', unlock: '解锁', unlocking: '解锁中…',
+      lockRemember: '记住这台设备的访问密码',
       showPassword: '显示密码', hidePassword: '隐藏密码',
       lockWrong: n => `密码不对。再错 ${n} 次，这台控制端会被移除。`,
       lockWait: (wait, n) => `密码错误，请 ${wait}后再试。再错 ${n} 次，这台控制端会被移除。`,
@@ -111,6 +112,7 @@
       pinVerifiedNote: 'Confirmed as your Android device',
       lockTitle: 'Enter the access password to continue', lockHelp: 'The password is set on the Android device and can only be changed there.', thisPhoneTitle: 'This Android device',
       lockField: 'Access password', unlock: 'Unlock', unlocking: 'Unlocking…',
+      lockRemember: 'Remember password for this device',
       showPassword: 'Show password', hidePassword: 'Hide password',
       lockWrong: n => `Wrong password. ${n} more wrong ${n === 1 ? 'try' : 'tries'} and this controller is removed.`,
       lockWait: (wait, n) => `Wrong password. Try again in ${wait}. ${n} more wrong ${n === 1 ? 'try' : 'tries'} and this controller is removed.`,
@@ -873,6 +875,26 @@
     focusAfterEntrance(pairPanel, 'pair-code');
   }
 
+  const SAVED_PW_KEY = 'dd-remote-saved-pw';
+  const REMEMBER_PW_KEY = 'dd-remote-remember-pw';
+  function isRememberPwEnabled() {
+    try { return localStorage.getItem(REMEMBER_PW_KEY) !== '0'; } catch (_) { return true; }
+  }
+  function loadSavedPw() {
+    if (!isRememberPwEnabled()) return '';
+    try { return localStorage.getItem(SAVED_PW_KEY) || ''; } catch (_) { return ''; }
+  }
+  function saveSavedPw(password) {
+    try {
+      if (password) localStorage.setItem(SAVED_PW_KEY, password);
+      else localStorage.removeItem(SAVED_PW_KEY);
+    } catch (_) {}
+  }
+  function setRememberPwEnabled(enabled) {
+    try { localStorage.setItem(REMEMBER_PW_KEY, enabled ? '1' : '0'); } catch (_) {}
+    if (!enabled) saveSavedPw('');
+  }
+
   // The phone has an access password: nothing is shown or sent until it is given.
   function showLock(status) {
     clearLockCooldown();
@@ -889,10 +911,17 @@
     pairPanel.hidden = true;
     lockPanel.hidden = false;
     renderLockDevice();
+    const rememberBox = $('lock-remember');
+    const rememberOn = isRememberPwEnabled();
+    if (rememberBox) rememberBox.checked = rememberOn;
+    const isRejected = !!(status && (status.error === 'wrong_password' || status.retryAfterMs > 0));
+    if (isRejected) saveSavedPw('');
+    const saved = !isRejected && rememberOn ? loadSavedPw() : '';
     const pw = $('lock-password');
     if (pw) {
       pw.type = 'password';
       if (typeof status?.numeric === 'boolean') pw.inputMode = status.numeric ? 'numeric' : 'text';
+      pw.value = saved;
     }
     const eye = $('lock-toggle');
     if (eye) {
@@ -902,7 +931,7 @@
     if (status && status.retryAfterMs > 0) startLockCooldown(status.retryAfterMs, status.triesLeft);
     else $('lock-error').textContent = status ? lockMessage(status) : '';
     state(words.disconnected);
-    focusAfterEntrance(lockPanel, 'lock-password');
+    focusAfterEntrance(lockPanel, saved ? 'unlock' : 'lock-password');
   }
 
   // A field focused while its card is still sliding in gets its cursor drawn where the card started (WebKit), so
@@ -972,18 +1001,25 @@
       let body = {};
       try { body = await response.json(); } catch (_) {}
       $('lock-password').value = '';
+      const rememberBox = $('lock-remember');
+      const shouldRemember = rememberBox ? rememberBox.checked : isRememberPwEnabled();
       if (response.ok) {
         clearLockCooldown();
+        setRememberPwEnabled(shouldRemember);
+        if (shouldRemember) saveSavedPw(password);
         unlockGrant = body.grant || '';
         start();
       } else if (response.status === 401) {
+        saveSavedPw('');
         saveToken('');
         showPair();
         if (body.reason === 'too_many_tries') $('pair-error').textContent = words.lockRemoved;
       } else if (body.retryAfterMs > 0) {
+        saveSavedPw('');
         coolingDown = true;
         startLockCooldown(body.retryAfterMs, body.triesLeft);
       } else {
+        if (body.error === 'wrong_password') saveSavedPw('');
         $('lock-error').textContent = lockMessage(body) || words.lockFailed;
       }
     } catch (_) {
@@ -2238,6 +2274,7 @@
   });
   $('unlock').addEventListener('click', unlock);
   $('lock-password').addEventListener('keydown', e => { if (e.key === 'Enter') unlock(); });
+  $('lock-remember')?.addEventListener('change', e => setRememberPwEnabled(!!e.target.checked));
   $('lock-toggle')?.addEventListener('click', () => {
     const pw = $('lock-password'), btn = $('lock-toggle');
     if (!pw || !btn) return;

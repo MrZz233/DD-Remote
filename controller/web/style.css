@@ -77,6 +77,8 @@ button{cursor:pointer}
   font:15px/20px var(--sans);-webkit-user-select:text;user-select:text}
 .auth-field input::placeholder{color:var(--ink3)}
 .auth-field .field-eye{position:static;flex:none}
+.auth-remember{display:flex;align-items:center;gap:8px;margin:10px 2px 0;font-size:13px;line-height:18px;color:var(--ink2);cursor:pointer;user-select:none;-webkit-user-select:none}
+.auth-remember input{width:16px;height:16px;margin:0;accent-color:var(--ink);cursor:pointer}
 .auth-error{min-height:18px;margin:8px 2px 4px;font-size:12px;line-height:16px;color:var(--err);text-align:left}
 .auth-error:empty{margin-bottom:0}
 .auth-btn{height:46px;border-radius:12px;font-size:14px;font-weight:var(--w-semi);margin-top:6px}
