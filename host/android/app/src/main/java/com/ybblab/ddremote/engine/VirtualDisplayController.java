@@ -91,6 +91,7 @@ final class VirtualDisplayController {
     private Context context;
     private Object virtualDevice;
     private volatile Object virtualTouchscreen;
+    private volatile Object virtualKeyboard;
     // Volatile so input can check the display without waiting for the controller's lock.
     private volatile VirtualDisplay display;
     private volatile DisplayState displayState;
@@ -387,6 +388,7 @@ final class VirtualDisplayController {
             displayId = created.getDisplay().getDisplayId();
             if (ownedVirtualDevice != null) {
                 virtualTouchscreen = tryCreateVirtualTouchscreen(ownedVirtualDevice, displayId, this.width, this.height);
+                virtualKeyboard = tryCreateVirtualKeyboard(ownedVirtualDevice, displayId);
             }
             keepDisplayInteractive("virtual display created");
             configureIme();
@@ -546,6 +548,33 @@ final class VirtualDisplayController {
         try {
             touchscreen.getClass().getMethod("close").invoke(touchscreen);
         } catch (Throwable ignored) {
+        }
+    }
+
+    private static void closeVirtualKeyboard(Object keyboardDevice) {
+        if (keyboardDevice == null) return;
+        try {
+            keyboardDevice.getClass().getMethod("close").invoke(keyboardDevice);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    @androidx.annotation.RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+    private static Object tryCreateVirtualKeyboard(Object device, int targetDisplayId) {
+        if (device == null || targetDisplayId <= Display.DEFAULT_DISPLAY) return null;
+        try {
+            Class<?> cfgBuilderClass = Class.forName("android.hardware.input.VirtualKeyboardConfig$Builder");
+            Object cfgBuilder = cfgBuilderClass.getConstructor().newInstance();
+            cfgBuilderClass.getMethod("setInputDeviceName", String.class).invoke(cfgBuilder, "DD-Remote-Keyboard");
+            cfgBuilderClass.getMethod("setAssociatedDisplayId", int.class).invoke(cfgBuilder, targetDisplayId);
+            Object cfg = cfgBuilderClass.getMethod("build").invoke(cfgBuilder);
+            Class<?> cfgClass = Class.forName("android.hardware.input.VirtualKeyboardConfig");
+            Object kbd = device.getClass().getMethod("createVirtualKeyboard", cfgClass).invoke(device, cfg);
+            Log.i(TAG, "Created VirtualKeyboard for displayId=" + targetDisplayId);
+            return kbd;
+        } catch (Throwable error) {
+            Log.w(TAG, "VirtualKeyboard unavailable; falling back to injectInputEvent", error);
+            return null;
         }
     }
 
@@ -1168,6 +1197,9 @@ final class VirtualDisplayController {
                     keycode, repeat, metaState);
             event.setSource(InputDevice.SOURCE_KEYBOARD);
             try {
+                if (metaState == 0 && repeat == 0 && trySendVirtualKeyEvent(keycode, down)) {
+                    return true;
+                }
                 setInputEventDisplayId(event, id);
                 // Apply a cursor move or deletion before the next IME commit reaches the editor.
                 return injectInputEventOnce(event, INJECT_WAIT) || fail("key injection refused");
@@ -1424,6 +1456,8 @@ final class VirtualDisplayController {
             activeVirtualPointers.clear();
             closeVirtualTouchscreen(virtualTouchscreen);
             virtualTouchscreen = null;
+            closeVirtualKeyboard(virtualKeyboard);
+            virtualKeyboard = null;
         }
         try {
             if (display != null) display.setSurface(null);
@@ -1734,8 +1768,11 @@ final class VirtualDisplayController {
     }
 
     private void injectKey(int targetDisplayId, int keycode) throws Exception {
-        long downTime = SystemClock.uptimeMillis();
         int hold = 28;
+        if (trySendVirtualKeyPress(keycode, hold)) {
+            return;
+        }
+        long downTime = SystemClock.uptimeMillis();
         KeyEvent down = new KeyEvent(downTime, downTime, KeyEvent.ACTION_DOWN, keycode, 0);
         KeyEvent up = new KeyEvent(downTime, downTime + hold, KeyEvent.ACTION_UP, keycode, 0);
         down.setSource(InputDevice.SOURCE_KEYBOARD);
@@ -1745,6 +1782,68 @@ final class VirtualDisplayController {
         injectInputEventWithRetry(down, INJECT_WAIT);
         SystemClock.sleep(hold);
         injectInputEventWithRetry(up, INJECT_WAIT);
+    }
+
+    private boolean isPhysicalScreenInteractive() {
+        try {
+            android.os.PowerManager pm = (android.os.PowerManager) resolveContext().getSystemService(Context.POWER_SERVICE);
+            return pm != null && pm.isInteractive();
+        } catch (Throwable ignored) {
+            return true;
+        }
+    }
+
+    private static volatile boolean vkReflectionReady;
+    private static volatile Class<?> vkBuilderClass;
+    private static volatile Method vkSetKeyCode;
+    private static volatile Method vkSetAction;
+    private static volatile Method vkBuild;
+    private static volatile Method vkSendKeyEvent;
+    private static volatile int vkActionDown;
+    private static volatile int vkActionUp = 1;
+
+    private static void ensureVirtualKeyReflection() throws Exception {
+        if (vkReflectionReady) return;
+        Class<?> eventClass = Class.forName("android.hardware.input.VirtualKeyEvent");
+        Class<?> builderClass = Class.forName("android.hardware.input.VirtualKeyEvent$Builder");
+        Class<?> kbdClass = Class.forName("android.hardware.input.VirtualKeyboard");
+        vkActionDown = eventClass.getField("ACTION_DOWN").getInt(null);
+        vkActionUp = eventClass.getField("ACTION_UP").getInt(null);
+        vkSetKeyCode = builderClass.getMethod("setKeyCode", int.class);
+        vkSetAction = builderClass.getMethod("setAction", int.class);
+        vkBuild = builderClass.getMethod("build");
+        vkSendKeyEvent = kbdClass.getMethod("sendKeyEvent", eventClass);
+        vkBuilderClass = builderClass;
+        vkReflectionReady = true;
+    }
+
+    private boolean trySendVirtualKeyEvent(int keycode, boolean down) {
+        Object kbd = virtualKeyboard;
+        if (kbd == null) return false;
+        int effectiveKeycode = keycode;
+        if (keycode == KeyEvent.KEYCODE_BACK) {
+            // Some OEMs (e.g. HyperOS/MIUI) cancel KEYCODE_BACK in interceptKeyBeforeQueueing while the
+            // physical screen is off. Map Back to KEYCODE_ESCAPE on VirtualKeyboard when screen-off.
+            if (isPhysicalScreenInteractive()) return false;
+            effectiveKeycode = KeyEvent.KEYCODE_ESCAPE;
+        }
+        try {
+            ensureVirtualKeyReflection();
+            Object builder = vkBuilderClass.getConstructor().newInstance();
+            vkSetKeyCode.invoke(builder, effectiveKeycode);
+            vkSetAction.invoke(builder, down ? vkActionDown : vkActionUp);
+            vkSendKeyEvent.invoke(kbd, vkBuild.invoke(builder));
+            return true;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private boolean trySendVirtualKeyPress(int keycode, int holdMs) {
+        if (!trySendVirtualKeyEvent(keycode, true)) return false;
+        SystemClock.sleep(holdMs);
+        trySendVirtualKeyEvent(keycode, false);
+        return true;
     }
 
     private static void prepareMotionEvent(MotionEvent event, int targetDisplayId) throws Exception {
